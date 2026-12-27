@@ -44,6 +44,7 @@ jobs:
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -H "$BASTION_HOST" >> ~/.ssh/known_hosts
-          ssh-keyscan -H -o ProxyCommand="ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -W %h:%p debian@${BASTION_HOST}" "$MASTER_HOST" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes "debian@${BASTION_HOST}" \
+            "ssh-keyscan -H ${MASTER_HOST}" >> ~/.ssh/known_hosts
           ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -J "debian@${BASTION_HOST}" "debian@${MASTER_HOST}" \
             "sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf set image deployment/diplom-nginx nginx=vezhlivec/diplom-nginx:${IMAGE_TAG} && sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status deployment/diplom-nginx"
