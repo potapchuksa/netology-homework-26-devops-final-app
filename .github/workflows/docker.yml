@@ -1,0 +1,49 @@
+name: Build and deploy
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ startsWith(github.ref, 'refs/tags/') && format('vezhlivec/diplom-nginx:latest,vezhlivec/diplom-nginx:{0}', github.ref_name) || 'vezhlivec/diplom-nginx:latest' }}
+
+  deploy:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to Kubernetes
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          BASTION_HOST: ${{ secrets.BASTION_HOST }}
+          MASTER_HOST: ${{ secrets.MASTER_HOST }}
+          IMAGE_TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$BASTION_HOST" >> ~/.ssh/known_hosts
+          ssh-keyscan -H -o ProxyCommand="ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -W %h:%p debian@${BASTION_HOST}" "$MASTER_HOST" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -J "debian@${BASTION_HOST}" "debian@${MASTER_HOST}" \
+            "sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf set image deployment/diplom-nginx nginx=vezhlivec/diplom-nginx:${IMAGE_TAG} && sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status deployment/diplom-nginx"
